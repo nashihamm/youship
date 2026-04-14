@@ -1,0 +1,25 @@
+{
+  "name": "shipdroid",
+  "version": "1.0.0",
+  "description": "Convert a Lovable web app into a signed Android AAB ready for Play Store",
+  "type": "module",
+  "bin": {
+    "shipdroid": "./index.js"
+  },
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@octokit/rest": "^20.1.1",
+    "chalk": "^5.3.0",
+    "dotenv": "^16.4.5",
+    "execa": "^9.3.0",
+    "fs-extra": "^11.2.0",
+    "inquirer": "^9.3.2",
+    "ora": "^8.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

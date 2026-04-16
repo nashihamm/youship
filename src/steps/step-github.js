@@ -7,6 +7,13 @@ import os from 'os';
 import { Octokit } from '@octokit/rest';
 import { log } from '../utils/logger.js';
 import { loadGlobalConfig, saveGlobalConfig } from '../utils/config-store.js';
+import {
+  savePasswordsToKeychain,
+  loadPasswordsFromKeychain,
+  keychainSupported,
+} from '../utils/keystore-store.js';
+
+const GH_TOKEN_KEYCHAIN_ID = 'github-token';
 
 async function spin(label, fn) {
   process.stdout.write('  ' + chalk.cyan('… ' + label));
@@ -39,13 +46,37 @@ async function getToken() {
   } catch {}
   if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
 
+  // Try macOS Keychain first
+  if (keychainSupported()) {
+    const saved = await loadPasswordsFromKeychain(GH_TOKEN_KEYCHAIN_ID);
+    if (saved?.storePassword) {
+      if (await validateToken(saved.storePassword)) {
+        log.dim('Using GitHub token from macOS Keychain');
+        return saved.storePassword;
+      }
+      log.warn('Saved GitHub token is invalid or expired — asking for a new one.');
+    }
+  }
+
+  // Migrate legacy plain-text token from config.json to Keychain
   const global = await loadGlobalConfig();
   if (global.githubToken) {
     if (await validateToken(global.githubToken)) {
-      log.dim('Using saved GitHub token from ~/.shipdroid/config.json');
-      return global.githubToken;
+      log.dim('Migrating GitHub token from config.json to macOS Keychain...');
+      if (keychainSupported()) {
+        await savePasswordsToKeychain(GH_TOKEN_KEYCHAIN_ID, {
+          storePassword: global.githubToken,
+          keyPassword: 'unused',
+        });
+        delete global.githubToken;
+        await saveGlobalConfig(global);
+        log.success('Token moved to Keychain. Removed from config.json.');
+      }
+      return global.githubToken || (await loadPasswordsFromKeychain(GH_TOKEN_KEYCHAIN_ID))?.storePassword;
     }
-    log.warn('Saved GitHub token is invalid or expired — asking for a new one.');
+    log.warn('Saved GitHub token is invalid or expired — removing it.');
+    delete global.githubToken;
+    await saveGlobalConfig(global);
   }
 
   log.dim('Create a token at: https://github.com/settings/tokens (scope: repo)');
@@ -59,17 +90,36 @@ async function getToken() {
     },
   ]);
 
-  const { remember } = await inquirer.prompt([
-    {
-      type: 'confirm',
-      name: 'remember',
-      message: 'Save this token to ~/.shipdroid/config.json for next time?',
-      default: true,
-    },
-  ]);
-  if (remember) {
-    await saveGlobalConfig({ ...global, githubToken: token });
-    log.dim('Token saved. Delete ~/.shipdroid/config.json to forget it.');
+  if (keychainSupported()) {
+    const { remember } = await inquirer.prompt([
+      {
+        type: 'confirm',
+        name: 'remember',
+        message: 'Save this token to macOS Keychain for next time?',
+        default: true,
+      },
+    ]);
+    if (remember) {
+      const ok = await savePasswordsToKeychain(GH_TOKEN_KEYCHAIN_ID, {
+        storePassword: token,
+        keyPassword: 'unused',
+      });
+      if (ok) log.success('Token saved to macOS Keychain.');
+      else log.warn('Could not save to Keychain.');
+    }
+  } else {
+    const { remember } = await inquirer.prompt([
+      {
+        type: 'confirm',
+        name: 'remember',
+        message: 'Save this token to ~/.shipdroid/config.json? (plaintext)',
+        default: false,
+      },
+    ]);
+    if (remember) {
+      await saveGlobalConfig({ ...global, githubToken: token });
+      log.dim('Token saved to config.json.');
+    }
   }
 
   return token;

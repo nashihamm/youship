@@ -6,6 +6,9 @@ import chalk from 'chalk';
 import { log } from '../utils/logger.js';
 import { saveProjectConfig } from '../utils/config-store.js';
 import { parseGradleError } from '../utils/gradle-errors.js';
+import { applyIcons } from './step-icon.js';
+
+const CAP_VERSION = '8.1.0';
 
 let CURRENT_LOG_FILE = null;
 
@@ -257,7 +260,7 @@ async function hasDep(repoDir, depName) {
   }
 }
 
-export async function stepBuild({ repoDir, workDir, config, keystore }) {
+export async function stepBuild({ repoDir, workDir, config, keystore, iconDir }) {
   log.step(4, 4, 'Build Android AAB');
 
   const logsDir = path.join(workDir, 'logs');
@@ -297,15 +300,38 @@ export async function stepBuild({ repoDir, workDir, config, keystore }) {
   await run('npm run build', 'npm', ['run', 'build'], { cwd: repoDir });
 
   if (!(await hasDep(repoDir, '@capacitor/core'))) {
-    await run('Install @capacitor/core', 'npm', ['install', '@capacitor/core', '@capacitor/cli'], {
-      cwd: repoDir,
-    });
+    await run('Install Capacitor', 'npm', [
+      'install',
+      '@capacitor/core@' + CAP_VERSION,
+      '@capacitor/cli@' + CAP_VERSION,
+    ], { cwd: repoDir });
   }
   if (!(await hasDep(repoDir, '@capacitor/android'))) {
-    await run('Install @capacitor/android', 'npm', ['install', '@capacitor/android'], {
-      cwd: repoDir,
-    });
+    await run('Install @capacitor/android', 'npm', [
+      'install',
+      '@capacitor/android@' + CAP_VERSION,
+    ], { cwd: repoDir });
   }
+
+  // Verify versions match, fix mismatch
+  try {
+    const pkg = await fs.readJson(path.join(repoDir, 'package.json'));
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    const coreVer = deps['@capacitor/core'] || '';
+    const androidVer = deps['@capacitor/android'] || '';
+    const coreSem = coreVer.replace(/[\^~]/, '');
+    const androidSem = androidVer.replace(/[\^~]/, '');
+    if (coreSem !== androidSem && coreSem && androidSem) {
+      log.warn('Capacitor version mismatch: core@' + coreSem + ' vs android@' + androidSem);
+      log.dim('Aligning both to @' + CAP_VERSION + '...');
+      await run('Align Capacitor versions', 'npm', [
+        'install',
+        '@capacitor/core@' + CAP_VERSION,
+        '@capacitor/cli@' + CAP_VERSION,
+        '@capacitor/android@' + CAP_VERSION,
+      ], { cwd: repoDir });
+    }
+  } catch {}
 
   const webDir = await detectWebDir(repoDir);
   log.dim('Detected webDir: ' + webDir);
@@ -347,6 +373,10 @@ export async function stepBuild({ repoDir, workDir, config, keystore }) {
   await run('Capacitor sync', 'npx', ['cap', 'sync', 'android'], { cwd: repoDir });
 
   await ensureLocalProperties(androidDir);
+
+  if (iconDir) {
+    await applyIcons(androidDir, iconDir);
+  }
 
   const keyProps =
     'storePassword=' + keystore.keystorePassword + '\n' +

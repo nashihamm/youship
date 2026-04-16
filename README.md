@@ -84,9 +84,10 @@ shipdroid
 ## Usage
 
 ```sh
-shipdroid          # Start the interactive wizard
-shipdroid --list   # Show saved projects and last build info
-shipdroid --help   # Show help and available env vars
+shipdroid              # Start the interactive wizard
+shipdroid --rebuild    # Quick rebuild — skip wizard, bump version, build
+shipdroid --list       # Show saved projects and last build info
+shipdroid --help       # Show help and available env vars
 ```
 
 ### Step-by-step walkthrough
@@ -127,26 +128,78 @@ If you've built this app before, you can reuse the saved config.
 
 **5. Keystore**
 
-ShipDroid will generate a signing keystore for you or let you reuse an existing one.
+ShipDroid will generate a signing keystore for you or let you reuse an existing one. Existing keystores are auto-discovered and shown as a list — no need to remember paths.
 
 > **Important:** Back up your keystore. If you lose it, you cannot publish updates to the same Play Store listing.
 
 Keystores are stored at:
 ```
-~/.shipdroid/projects/<repo-name>/keystore/<appId>.jks
+~/.shipdroid/keystores/<appId>.jks
 ```
 
-Passwords are never saved to disk.
+Passwords are stored in **macOS Keychain** — never written to disk. On subsequent builds, passwords load automatically from Keychain.
 
-**6. Build**
+**6. App icon**
+
+ShipDroid auto-detects icon files in your project (e.g. `public/icon.png`, `src/assets/icon.png`). You can also provide a custom path.
+
+From one PNG (512x512 or larger), it generates:
+- All Android launcher sizes (mdpi through xxxhdpi)
+- Both round and square variants
+- A 512x512 Play Store icon
+
+If you skip this step, the default Capacitor icon is used (Play Store may reject it).
+
+**7. Build**
 
 Confirm and the build runs. Gradle output is hidden unless there's an error. It usually takes 2–5 minutes on first run (dependencies are cached after that).
 
-**7. Output**
+**8. Output**
 
 Your signed `.aab` ends up at:
 ```
 ~/.shipdroid/projects/<repo-name>/output/<appId>-<versionName>-<timestamp>.aab
+```
+
+---
+
+## Quick rebuild (`--rebuild`)
+
+After your first build, use `--rebuild` for updates. It skips the full wizard:
+
+```sh
+shipdroid --rebuild
+```
+
+What it does:
+1. Picks your saved project (or lets you choose if you have multiple)
+2. Optionally pulls latest from GitHub
+3. Asks if you want to bump the version
+4. Loads keystore + passwords from Keychain automatically
+5. Builds and outputs a new `.aab`
+
+This is the fastest path for pushing an update to Play Store.
+
+---
+
+## Security model
+
+ShipDroid never stores passwords in plain text:
+
+| Secret | Storage |
+|---|---|
+| Keystore passwords | macOS Keychain (service: `shipdroid`) |
+| GitHub token | macOS Keychain (falls back to config.json on non-mac) |
+| Key alias / paths | `~/.shipdroid/keystores.json` (no secrets) |
+| App config | `<repo>/.shipdroid.json` (no secrets) |
+
+To remove all saved credentials:
+```sh
+# Remove from Keychain
+security delete-generic-password -s shipdroid
+
+# Remove all ShipDroid data
+rm -rf ~/.shipdroid
 ```
 
 ---
@@ -202,12 +255,13 @@ shipdroid/
     │   ├── step-github.js    # GitHub auth + repo clone
     │   ├── step-config.js    # App config wizard
     │   ├── step-keystore.js  # Keystore generation/reuse
+    │   ├── step-icon.js      # App icon generation (all densities)
     │   └── step-build.js     # Capacitor setup + Gradle build
     └── utils/
         ├── logger.js         # Styled terminal output
         ├── env-check.js      # Pre-flight checks (Node, Java, SDK)
         ├── config-store.js   # Save/load app config per project
-        ├── keystore-store.js # Keystore path management
+        ├── keystore-store.js # Keystore registry + macOS Keychain
         └── gradle-errors.js  # Friendly error translation
 ```
 

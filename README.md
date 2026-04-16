@@ -267,6 +267,17 @@ shipdroid/
 
 ---
 
+## Guides
+
+Detailed walkthroughs in the `docs/` folder:
+
+- **[First Build](docs/guide-first-build.md)** — Zero to Play Store, step by step
+- **[Keystore Management](docs/guide-keystore.md)** — How keystores work, backup strategies, security model
+- **[Play Store Publishing](docs/guide-play-store.md)** — Console setup, assets, release tracks, common rejections
+- **[Troubleshooting](docs/guide-troubleshooting.md)** — Every error message and how to fix it
+
+---
+
 ## Contributing
 
 Pull requests are welcome. For significant changes, open an issue first to discuss what you'd like to change.
